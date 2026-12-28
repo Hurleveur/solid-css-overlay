@@ -1,8 +1,9 @@
 // Runs before the server, on every start (start/start.sh): writes the invite
 // route of invite/ (docs/adr-drafts/invite-by-email.md) into
 // config/identity/handler/invite.json, imported by both configs. Only when
-// the instance can send mail (SMTP_HOST): an invitation is one mail, and a
-// route that answers 502 to everything would only look like a feature.
+// it can work: the instance sends mail (SMTP_HOST), has a backoffice for the
+// mail to link to (BACKOFFICE_URL) and lets a backoffice call. describe.js
+// lists the route under the same condition (start/invite-env.js).
 //
 // The route is a plain HTTP handler placed in front of the identity provider,
 // not an interaction route: it answers its own statuses and JSON bodies to a
@@ -12,7 +13,9 @@
 //
 //   INVITE_CORS_ORIGINS  comma-separated origins of the backoffices allowed to call
 //   INVITE_PER_HOUR      invitations one account may send per hour (default 20)
+//   INVITE_PER_DAY       invitations the whole server may send per day (default 200)
 const fs = require("fs");
+const { inviteBackoffice } = require("./invite-env.js");
 
 const out = "config/identity/handler/invite.json";
 const env = process.env;
@@ -22,13 +25,17 @@ const context = [
 ];
 
 let graph = [];
-if (env.SMTP_HOST) {
+const backofficeUrl = inviteBackoffice(env);
+if (backofficeUrl) {
   const origins = (env.INVITE_CORS_ORIGINS || "").split(",").map((o) => o.trim()).filter(Boolean);
-  const perHour = Number(env.INVITE_PER_HOUR || 20);
-  if (!Number.isInteger(perHour) || perHour < 1) {
-    console.error("[solid-css-overlay] INVITE_PER_HOUR must be a whole number, 1 or more");
+  const count = (name, fallback) => {
+    const value = Number(env[name] || fallback);
+    if (Number.isInteger(value) && value >= 1) return value;
+    console.error(`[solid-css-overlay] ${name} must be a whole number, 1 or more`);
     process.exit(1);
-  }
+  };
+  const perHour = count("INVITE_PER_HOUR", 20);
+  const perDay = count("INVITE_PER_DAY", 200);
   for (const origin of origins) {
     // An origin is scheme://host[:port], nothing after: a path or a * would never match a browser's Origin.
     let url;
@@ -45,20 +52,21 @@ if (env.SMTP_HOST) {
       "@type": "InviteHandler",
       baseUrl: { "@id": "urn:solid-server:default:variable:baseUrl" },
       cookieName: { "@id": "urn:solid-server:default:value:accountCookieName" },
+      backofficeUrl,
       allowedOrigins: origins,
       perHour,
+      perDay,
       targetExtractor: { "@id": "urn:solid-server:default:TargetExtractor" },
       cookieStore: { "@id": "urn:solid-server:default:CookieStore" },
-      accountStore: { "@id": "urn:solid-server:default:AccountStore" },
-      passwordStore: { "@id": "urn:solid-server:default:PasswordStore" },
       podStore: { "@id": "urn:solid-server:default:PodStore" },
-      webIdStore: { "@id": "urn:solid-server:default:WebIdStore" },
-      podCreator: { "@id": "urn:solid-server:default:PodCreator" },
-      forgotPasswordStorage: { "@id": "urn:solid-server:default:ForgotPasswordStorage" },
-      pendingStorage: {
-        "@type": "ContainerPathStorage",
-        relativePath: "/invite/pending/",
-        source: { "@id": "urn:solid-server:default:KeyValueStorage" },
+      resourceStore: { "@id": "urn:solid-server:default:ResourceStore" },
+      limitStorage: {
+        "@type": "WrappedExpiringStorage",
+        source: {
+          "@type": "ContainerPathStorage",
+          relativePath: "/invite/limits/",
+          source: { "@id": "urn:solid-server:default:KeyValueStorage" },
+        },
       },
       templateEngine: {
         "@type": "StaticTemplateEngine",
@@ -66,7 +74,6 @@ if (env.SMTP_HOST) {
         template: "@css:templates/identity/password/invite-email.html.ejs",
       },
       emailSender: { "@id": "urn:solid-server:default:EmailSender" },
-      resetRoute: { "@id": "urn:solid-server:default:ResetPasswordRoute" },
     },
     {
       comment: "BaseHttpHandler of http/handler/default.json with the invite route before the identity provider (and the LDP handler, which would take any POST).",
@@ -91,4 +98,4 @@ if (env.SMTP_HOST) {
 }
 
 fs.writeFileSync(out, JSON.stringify({ "@context": context, "@graph": graph }, null, 2) + "\n", { mode: 0o600 });
-console.log(env.SMTP_HOST ? "[solid-css-overlay] invite: route ready at /.account/invite/" : "[solid-css-overlay] invite: off (no SMTP_HOST)");
+console.log(backofficeUrl ? "[solid-css-overlay] invite: route ready at /.account/invite/" : "[solid-css-overlay] invite: off (needs SMTP_HOST, INVITE_CORS_ORIGINS and an https BACKOFFICE_URL)");

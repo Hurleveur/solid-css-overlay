@@ -40,11 +40,10 @@ It asks for the password again before deleting.
 ## Invite by email: what is left
 
 **Done (invite/, docs/adr-drafts/invite-by-email.md):** `POST /.account/invite/`
-for a collective owner, one 7-day set-password link, resume after a failed mail
-or pod. **Left:** the draft goes to solid-kit as an ADR once the backoffice side
-(solid-backoffice) has used it; a persistent hourly counter if the limit has
-to be a quota (today it empties at a restart); a way for an owner to resend an
-invitation after the 7 days (today the person uses "forgot your password").
+for a collective's owner, one mail with the collective's invitation link; the
+person makes their own account. **Left:** the draft goes to solid-kit as an ADR;
+a limit on the route in the Caddy template (stock Caddy has no rate limit, it
+takes a module in `gateway-caddy/`).
 
 ## Smaller
 

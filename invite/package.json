@@ -1,7 +1,7 @@
 {
   "name": "@solid-css-overlay/invite",
   "version": "1.0.0",
-  "description": "Lets a collective owner invite a person by email: account, pod, one set-password link (docs/adr-drafts/invite-by-email.md).",
+  "description": "Lets a collective owner invite a person by email: one mail with a link to its invitation page, nothing created (docs/adr-drafts/invite-by-email.md).",
   "license": "MIT",
   "private": true,
   "main": "dist/index.js",

@@ -4,6 +4,20 @@ Versions are `<stock CSS version>-<n>`: a new stock release starts at `-1`, a
 new overlay on the same stock adds one. A tag `v<version>` publishes both
 images (`.github/workflows/build.yml`).
 
+## Unreleased
+
+- **Invite a person by email** (`invite/`, a fourth component). `POST
+  /.account/invite/` with `{email, collective}`, from a backoffice allowed by
+  `INVITE_CORS_ORIGINS`, mails the person a link to the collective's invitation
+  page on `BACKOFFICE_URL`. It creates nothing: the person makes their own
+  account and pod there. Only the owner of the pod whose root holds the
+  collective's description can call it. Limits, kept across restarts: 20 per
+  account per hour (`INVITE_PER_HOUR`), 200 per day for the server
+  (`INVITE_PER_DAY`), 3 per day to one address. Off unless `SMTP_HOST`,
+  `BACKOFFICE_URL` and `INVITE_CORS_ORIGINS` are all set; `provider.json` then
+  gains `invite.endpoint`. The nginx template limits the route by caller too.
+  Draft ADR: `docs/adr-drafts/invite-by-email.md`.
+
 ## 7.3.0-15 — 2026-12-18
 
 - **Connector: the pull tells the collective's channel what came in**
@@ -29,13 +43,6 @@ images (`.github/workflows/build.yml`).
   shared first, was stuck in `member-left`. `member-removed` still never
   resumes on its own.
 
-- **Invite a person by email** (`invite/`, a fourth component, only with
-  `SMTP_HOST`). `POST /.account/invite/` with `{email, collective}` from a
-  backoffice allowed by `INVITE_CORS_ORIGINS`: creates the account, a login
-  with a random password and a pod, mails one set-password link (7 days, once),
-  then the person lands on the backoffice with `?collective=`. Limit
-  `INVITE_PER_HOUR` (default 20) per account. `provider.json` gains
-  `invite.endpoint`. Draft ADR: `docs/adr-drafts/invite-by-email.md`.
 - **Connector: the collective's pull runs as code** (solid-kit ADR 006 §8,
   `collective-pipeline.md` A). It covers collectives in the new layout only
   (`collective.ttl`); a `config.ttl` collective stops at step 0 and nothing

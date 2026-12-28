@@ -67,7 +67,7 @@
         "   and admin/ in this repo, solid-kit ADR 012).",
         "6. The consent page knows which WebID the app asked for (OIDC login_hint): the Override below.",
         "7. A collective owner can invite a person by email: identity/handler/invite.json, written at every start by",
-        "   start/invites.js, empty without SMTP_HOST. Route /.account/invite/ (invite/ in this repo)."
+        "   start/invites.js, empty unless the instance sets it up. Route /.account/invite/ (invite/ in this repo)."
       ]
     },
     {

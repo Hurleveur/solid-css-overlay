@@ -129,12 +129,12 @@ ENV CSS_CONFIG=/config/instance.json
 # What this instance offers (/.well-known/css/provider.json), its pod layout
 # for the pages, its email sender (config/identity/email/overlay.json) and its
 # account admin route and its token (config/identity/handler/account-admin.json),
-# its invite route (config/identity/handler/invite.json, only with SMTP),
+# its invite route (config/identity/handler/invite.json, empty unless set up),
 # both imported by both configs, written at every start from the environment, then the stock
 # server. The version is the tag (the publish job passes it); local builds say dev.
 ARG OVERLAY_VERSION=dev
 ENV OVERLAY_VERSION=${OVERLAY_VERSION}
-COPY start/describe.js start/email.js start/admins.js start/invites.js start/welcome.js start/start.sh /opt/overlay/
+COPY start/describe.js start/email.js start/admins.js start/invites.js start/invite-env.js start/welcome.js start/start.sh /opt/overlay/
 # The account admin's terminal tool, run with `docker compose exec css node
 # /opt/overlay/admin.js` (scripts/admin.sh does it). Not an entrypoint step.
 COPY admin/admin.js /opt/overlay/admin.js

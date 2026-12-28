@@ -156,11 +156,8 @@ it lists; stock CSS has no such file, which means "nothing beyond Solid".
   "Start here" to it, and an account page with no pod points to it (not while
   an app is waiting for the sign-in). A welcome page an instance mounts from
   its design-system repo gets neither: it names its apps itself.
-- `apps.integrator` is listed only with `INTEGRATOR_URL` set (https):
-  `"apps": { "integrator": { "url": "https://hypers.example.org/hyperquest.html" } }`.
-  The backoffice links a member there ("Open the ideas board", which is HyperActive, `hyperquest.html`, the Hypers ideas board) once they have joined; nothing calls it.
-- `invite` is listed only when the instance can send mail (`SMTP_HOST` set)
-  and a backoffice may call it (`INVITE_CORS_ORIGINS` set):
+- `invite` is listed only when the instance can send mail (`SMTP_HOST`), has a
+  backoffice (`BACKOFFICE_URL`) and lets one call (`INVITE_CORS_ORIGINS`):
   `"invite": { "endpoint": "https://pod.example.org/.account/invite/" }`, an
   absolute URL. See "Invite a person by email" below. No entry, no invitation
   offered.
@@ -365,29 +362,40 @@ gone. **Never on an instance with real accounts.**
 
 A collective owner signed in to the backoffice invites a person by typing an
 address. The backoffice (another origin, same site) POSTs `{ "email",
-"collective" }` to `/.account/invite/` with the account cookie; the server
-checks that the account owns the pod holding `collective`, creates the person's
-account, a login with a random password nobody sees, and a pod named after the
-address, and mails one link, valid 7 days and once, to choose a passphrase.
-Afterwards the person is sent to `<backoffice>/?collective=<collective URL>`.
-Answers: `201 { webId, pod }`, `400`, `401`, `403`, `409 { "error": "exists" }`
-(the address already has a login), `429` (per account per hour), `502
-{ "error": "mail" }` (send the same request again). The component is
-`invite/`; the decision and what was rejected, `docs/adr-drafts/invite-by-email.md`.
+"collective" }` to `/.account/invite/` with the account cookie, and the server
+sends that address one mail with a link to
+`<backoffice>/?collective=<collective URL>`.
 
-Configuration, in the instance's `.env` (`instance-template/.env.example`):
+The server creates nothing. On that page the person chooses a username and a
+passphrase, which makes their account and pod, or signs in if they have an
+account; then they ask to join, and the owner accepts them as usual. The
+server never looks up whether the address has an account, so the owner cannot
+learn it.
 
-- **Needs mail**: the route exists only with `SMTP_HOST` set (`email.env`); the
-  `invite` entry of `provider.json` also needs `INVITE_CORS_ORIGINS`.
+Answers: `202 {}`, `400`, `401`, `403` (not the owner of a collective at that
+address), `429 { "error": "account" | "address" | "server" }` (which limit),
+`502 { "error": "mail" }` (nothing was sent). The component is `invite/`; the
+decision and what was rejected, `docs/adr-drafts/invite-by-email.md`.
+
+Configuration, in the instance's `.env` (`instance-template/.env.example`).
+The route exists only with the first three set:
+
+- `SMTP_HOST` and the other mail settings (`email.env`).
+- `BACKOFFICE_URL`: the backoffice the mail links to, https.
 - `INVITE_CORS_ORIGINS`: the backoffice origins allowed to call, comma
-  separated, `https://host` with no path. Empty: no page may call. A start with
-  a malformed origin fails with the reason.
+  separated, `https://host` with no path. A start with a malformed origin
+  fails with the reason.
 - `INVITE_PER_HOUR`: invitations one account may send per hour, default 20.
-  Counted in memory, so a restart empties it.
-- **Who can invite**: any account, for an address inside a pod it owns; whether
-  a collective is really there is not checked. Where anyone can sign up, anyone
-  can therefore send invitations from the server's mail address, up to the
-  limit for each account: limit sign-ups at the gateway.
+- `INVITE_PER_DAY`: invitations the whole server may send per day, default 200.
+
+One address gets at most 3 invitations a day, whoever sends them. The counts
+are on disk, under hashed names, and expire by themselves.
+
+**Who can invite**: the account that owns the pod, when `collective.ttl` or
+`config.ttl` at its root declares a collective. Where anyone can sign up,
+anyone can write such a file, so the limits above are what protects the
+server's mail address. Limit the route and the sign-ups at the gateway as well:
+`gateway-vhost.conf.tmpl` has a limit for the route; stock Caddy has none.
 
 ## Working on the image
 
@@ -401,7 +409,7 @@ POD_LAYOUT=suffix node test/smoke.mjs http://localhost:3124 test/shots/suffix
 # The invite journey runs only with mail: start the sink, then both servers with
 #   SMTP_HOST=127.0.0.1 SMTP_PORT=2587 SMTP_USER=u SMTP_PASS=p EMAIL_FROM=smoke@example.org
 #   INVITE_CORS_ORIGINS=http://localhost:<port> BACKOFFICE_URL=https://backoffice.invalid/
-#   INTEGRATOR_URL=https://ideas.invalid/hyperquest.html TRY_NETWORK=host
+#   TRY_NETWORK=host
 # and each smoke run with SMOKE_SINK=http://127.0.0.1:2599. Without SMOKE_SINK it is skipped.
 node test/smtp-sink.mjs &
 (cd pod-name-guard && npm ci && npm test)
