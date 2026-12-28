@@ -19,7 +19,7 @@ const COLLECTIVE = `${OWNER_POD}collective.ttl`;
 const COLLECTIVE_2 = `${OWNER_POD_2}config.ttl`;
 const sc = '<#c> a <https://w3id.org/solid-collective/vocab#Collective>; <http://xmlns.com/foaf/0.1/name> "C".';
 
-function makeWorld({ perHour = 20, perDay = 200, origins = [BACKOFFICE], failMail = 0, limits = new MemoryMapStorage() } = {}) {
+function makeWorld({ perHour = 20, perDay = 200, origins = [BACKOFFICE], failMail = 0, failure = { code: 'ESOCKET', syscall: 'connect' }, limits = new MemoryMapStorage() } = {}) {
   const world = {
     mails: [],
     limits,
@@ -44,7 +44,7 @@ function makeWorld({ perHour = 20, perDay = 200, origins = [BACKOFFICE], failMai
     templateEngine: { handleSafe: async ({ contents }) => template(contents) },
     emailSender: {
       handleSafe: async (mail) => {
-        if (failMail > 0) { failMail -= 1; throw new Error('smtp down'); }
+        if (failMail > 0) { failMail -= 1; throw Object.assign(new Error('smtp down'), failure); }
         world.mails.push(mail);
       },
     },
@@ -254,8 +254,8 @@ test('a refused request (400, 401, 403) does not use up the limit', async () => 
   assert.equal((await invite(world, 'alice@example.org')).status, 202);
 });
 
-test('a mail that cannot go is 502, and does not count against the address or the server', async () => {
-  const world = makeWorld({ failMail: 4, perDay: 17 });
+test('a mail server that cannot be reached is 502, and counts only for the hour', async () => {
+  const world = makeWorld({ failMail: 4, perDay: 4 });
   for (let i = 0; i < 4; i++) {
     const res = await invite(world);
     assert.equal(res.status, 502);
@@ -264,7 +264,20 @@ test('a mail that cannot go is 502, and does not count against the address or th
   assert.equal((await invite(world)).status, 202);
   const counts = [];
   for await (const [, entry] of world.limits.entries()) counts.push(entry.payload.length);
-  assert.deepEqual(counts.sort(), [1, 1, 5, 5]);
+  assert.deepEqual(counts.sort(), [1, 1, 1, 5]);
+});
+
+test('a mail that may have gone, or was refused, counts everywhere: failures are no way around the limits', async () => {
+  for (const failure of [{ code: 'ETIMEDOUT', command: 'CONN' }, { code: 'ECONNECTION', command: 'CONN' }, { code: 'EENVELOPE', command: 'RCPT TO' }]) {
+    const world = makeWorld({ failMail: 3, failure });
+    for (let i = 0; i < 3; i++) assert.equal((await invite(world)).status, 502);
+    assert.deepEqual((await invite(world)).json, { error: 'address' });
+  }
+});
+
+test('addresses that start with a + are each their own', async () => {
+  const world = makeWorld();
+  for (const address of ['+a@example.org', '+b@example.org', '+c@example.org', '+d@example.org']) assert.equal((await invite(world, address)).status, 202);
 });
 
 test('every address accepted here is one CSS lets sign up with', async () => {

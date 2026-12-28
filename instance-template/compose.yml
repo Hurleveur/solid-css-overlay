@@ -38,7 +38,8 @@ services:
       # Invitations by email (invite/), on only with the mail below and
       # BACKOFFICE_URL: the origins of the backoffices that may call POST
       # /.account/invite/ (comma-separated, https://host, no path), and how many
-      # may go out per account per hour (default 20) and in all per day (200).
+      # may go out per account per hour (default 20) and in all per day (200, a
+      # quarter of it per account).
       - INVITE_CORS_ORIGINS=${INVITE_CORS_ORIGINS:-}
       - INVITE_PER_HOUR=${INVITE_PER_HOUR:-}
       - INVITE_PER_DAY=${INVITE_PER_DAY:-}

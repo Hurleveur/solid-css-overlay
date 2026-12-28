@@ -374,7 +374,8 @@ learn it.
 
 Answers: `202 {}`, `400`, `401`, `403` (not the owner of a collective at that
 address), `429 { "error": "account" | "address" | "server" }` (which limit),
-`502 { "error": "mail" }` (nothing was sent). The component is `invite/`; the
+`502 { "error": "mail" }` (the mail did not go; it counts against the limits
+unless the mail server could not be reached). The component is `invite/`; the
 decision and what was rejected, `docs/adr-drafts/invite-by-email.md`.
 
 Configuration, in the instance's `.env` (`instance-template/.env.example`).
@@ -390,8 +391,8 @@ The route exists only with the first three set:
   One account may send a quarter of it.
 
 An instance that mounts its own copy of `config/instance.json` or `suffix.json`
-adds the import `css:config/identity/handler/invite.json` to it; without it the
-route stays off.
+adds the import `css:config/identity/handler/invite.json` to that file itself (the
+one `CSS_CONFIG` names); without it the route stays off.
 
 One address gets at most 3 invitations a day, whoever sends them and whatever
 its `+tag`. The counts

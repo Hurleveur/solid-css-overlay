@@ -51,6 +51,9 @@ jobs:
         working-directory: invite
         run: npm ci && npm test
 
+      - name: when the invite route is offered
+        run: node --test test/invite-env.test.cjs
+
       - name: mcp-connector tests
         working-directory: mcp-connector
         run: npm ci && npm test
