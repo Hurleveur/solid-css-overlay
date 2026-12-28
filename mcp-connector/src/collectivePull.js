@@ -8,9 +8,7 @@
  * collectives in the new layout (entry file collective.ttl, ADR 006 §10).
  *
  * What it writes, and only there: collective/snapshots/ on the collective's
- * pod (procedure rule 1). Never the inbox, never a member's pod (a read
- * receipt goes to the member's access-log/ by Append, which is receipt.js's
- * rule, not a write of the pull).
+ * pod (procedure rule 1). Never the inbox, never a member's pod.
  *
  * - collective/snapshots/sources.ttl: the record of followed sources, their
  *   files, the last key and hash of each, and the announcements processed.
@@ -30,10 +28,16 @@
  * A sources.ttl in hs: and French (a pull run by hand before) is read too;
  * one property given under both names is refused, as config.ttl's are.
  *
- * Read receipts: one per member file whose bytes are actually read (a GET of
- * the file). Listing a folder, or a HEAD for a key, writes none: an unchanged
- * folder leaves no trace in the member's access log. Profiles are public
- * documents and get none either, as in graph_query.
+ * No read receipts (removed 2026-12-18). The pull used to POST one per
+ * member file read into the member's access-log/. On MoM's first pass
+ * (2026-12-16) not one member had that folder: every receipt failed, and
+ * each would have become an alert once the notifier reads the report. Two
+ * jobs had been mixed. Who read a pod, and who tried, is the provider's log
+ * to keep (EPIC9: written by the server, so a reader cannot leave it out);
+ * the pull's own trace is provenance.ttl beside each snapshot, and the
+ * notification names the member and the file. Still true from that time:
+ * the pull GETs a member's file only when its key changed, so an unchanged
+ * folder costs a listing, nothing more.
  *
  * Expired sessions. A client-credentials token lasts about 10 minutes with no
  * refresh (mcp-server.js, /healthz), and a scheduled pass does not go through
@@ -49,8 +53,6 @@ const N3 = require("n3");
 const collectiveGraph = require("./collectiveGraph");
 const { listContainerDetailed } = require("./podClient");
 const { memberDelegatesTo, memberDeclares } = require("./memberDelegates");
-const { isForeignResource, writeReadReceipt } = require("./receipt");
-const { storageOfWebId } = require("./podRoot");
 const { readBytes, writeNew, DEFAULT_MAX_BYTES } = require("./snapshot");
 
 const { namedNode, literal } = N3.DataFactory;
@@ -329,7 +331,6 @@ function newReport(address, startedAt) {
     statusChanges: [],
     anomalies: [],
     notes: [],
-    receipts: { written: 0, failed: 0 },
   };
 }
 
@@ -699,7 +700,14 @@ async function checkMembership(ctx) {
   const collectiveIris = [...ctx.accepted.keys()];
   const declares = new Map();
   for (const source of record.sources()) {
-    if (record.status(source) !== STATUS.followed) continue;
+    // member-left is checked too, so a source resumes when both sides say yes
+    // again (Nicolas, 2026-12-16). Without it, a person put on the roster by
+    // an email invitation before pressing join (overlay#83, backoffice#74)
+    // who shared first had the folder marked member-left on the first pass,
+    // and it stayed so after they joined: only a new announcement revived it.
+    // member-removed never resumes on its own: the collective decided that.
+    const status = record.status(source);
+    if (status !== STATUS.followed && status !== STATUS.memberLeft) continue;
     const member = record.value(source, "member");
     const sourceUrl = record.value(source, "source");
     if (!member) {
@@ -718,8 +726,12 @@ async function checkMembership(ctx) {
         anomaly(ctx, "profile-unreadable", `${member}'s profile could not be read (${err.message}): pulled as before.`, { member });
       }
     }
-    if (declares.get(member) === false) {
+    const declared = declares.get(member);
+    if (status === STATUS.followed && declared === false) {
       setStatus(ctx, source, STATUS.memberLeft, { source: sourceUrl, member, reason: "the profile no longer declares org:memberOf this collective" });
+    } else if (status === STATUS.memberLeft && declared === true) {
+      // An unreadable profile (null) leaves it as it is: resume only on a yes.
+      setStatus(ctx, source, STATUS.followed, { source: sourceUrl, member, reason: "the profile declares org:memberOf this collective again" });
     }
   }
   await save(ctx);
@@ -877,36 +889,6 @@ function provenanceTurtle({ fileUrl, member, agent, at, name, key, sha, contentT
   ].join("\n");
 }
 
-/**
- * The receipt for one member file read. The member's pod is the storage
- * their own profile declares (pim:storage, podRoot.js rule 1) when the file
- * lies inside it: a member shares one folder, so walking up from the file
- * meets a container the agent cannot read and finds no pod. Otherwise the
- * walk, as for solid_read_resource.
- */
-async function receipt(ctx, url, member) {
-  const { identity } = ctx;
-  try {
-    let podRoot = null;
-    if (member) {
-      const storage = await storageOfWebId(member, ctx.fetch).catch(() => null);
-      if (storage && url.startsWith(storage.endsWith("/") ? storage : storage + "/")) podRoot = storage;
-    }
-    const foreign = podRoot ? podRoot !== (await storageOfWebId(identity.webId, ctx.fetch)) : await isForeignResource(url, identity.webId, ctx.fetch);
-    if (!foreign) return;
-    await writeReadReceipt(
-      { resourceUrl: url, readerLabel: identity.label, readerWebId: identity.webId, outcome: "read", grantId: identity.grantId, podRoot },
-      { fetch: ctx.fetch }
-    );
-    ctx.report.receipts.written += 1;
-  } catch {
-    // A receipt is a side effect, never a gate (receipt.js): the read
-    // happened, so the failure goes to the connector's own journal.
-    ctx.report.receipts.failed += 1;
-    ctx.audit({ label: identity.label, tool: "read_receipt", resource: url, outcome: "error" });
-  }
-}
-
 async function pullFile(ctx, source, entry, where) {
   const { record } = ctx;
   const fileUrl = entry.url;
@@ -918,9 +900,9 @@ async function pullFile(ctx, source, entry, where) {
     await save(ctx);
   };
 
-  // b. The key, from the listing when it gives one: no read, so no trace at
-  // the member's. Else a HEAD for the ETag (still no read). Never a GET only
-  // to learn a key: every pass would then leave a receipt per file.
+  // b. The key, from the listing when it gives one: no read of the file.
+  // Else a HEAD for the ETag (still no read). Never a GET only to learn a
+  // key: every pass would then read every file.
   let key = {};
   if (entry.modified && entry.size !== null && entry.size !== undefined) key = { modified: entry.modified, size: String(entry.size) };
   else if (entry.etag) key = { etag: entry.etag };
@@ -945,14 +927,10 @@ async function pullFile(ctx, source, entry, where) {
   try {
     read = await readBytes(fileUrl, ctx.fetch, { maxBytes: ctx.maxBytes });
   } catch (err) {
-    if (err.tooLarge) {
-      if (err.bodyRead) await receipt(ctx, fileUrl, where.member);
-      return anomaly(ctx, "too-large", err.message, { ...details, size: err.size });
-    }
+    if (err.tooLarge) return anomaly(ctx, "too-large", err.message, { ...details, size: err.size });
     if (statusOf(err) === 404) return markRemoved();
     return anomaly(ctx, "file-unreadable", err.message, details);
   }
-  await receipt(ctx, fileUrl, where.member);
   const fullKey = formatKey({ ...key, etag: read.etag || key.etag });
 
   // Only when the bytes changed (ADR 006 §3).
@@ -1007,6 +985,8 @@ async function pullFile(ctx, source, entry, where) {
     return anomaly(ctx, "snapshot-uncertain", `${folder}: provenance.ttl's write did not answer (${err.message}); checked next pass.`, { ...details, snapshotFolder: folder });
   }
 
+  // Read before it is overwritten: the notifier says "new" or "changed".
+  const previous = record.value(element, "lastSnapshot");
   record.set(element, "lastSnapshot", namedNode(folder));
   record.set(element, "lastKey", literal(fullKey));
   record.set(element, "sha256", literal(read.sha256));
@@ -1024,6 +1004,7 @@ async function pullFile(ctx, source, entry, where) {
     contentType: read.contentType,
     size: read.size,
     sha256: read.sha256,
+    change: previous ? "changed" : "new",
   });
 }
 

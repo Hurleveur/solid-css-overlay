@@ -134,6 +134,11 @@ What a pass does:
   lists the member, `member-left` when the member's profile (extended
   profile included) no longer declares `org:memberOf` the collective. An
   unreadable profile is reported, and the source is pulled as before.
+  A `member-left` source goes back to `followed` (and is pulled in the
+  same pass) once the profile declares `org:memberOf` again: someone
+  invited by email is on the roster before they press join, and may share
+  first. `member-removed` never resumes on its own: the collective
+  decided it.
 - **4.** Lists each followed folder, going down only into listed, readable
   subfolders. A file URL is its own element. A file's key is the listing's
   `modified` and `size`, or else a HEAD's ETag. An unchanged key means
@@ -152,14 +157,14 @@ What a pass does:
   tokens expire after about 10 minutes.
 - **6.** Returns the report below.
 
-**Read receipts**: one per member file whose bytes are actually read (a GET
-of the file), in that member's `access-log/`. The member's pod is the
-`pim:storage` their profile declares, when the file is inside it: a member
-shares one folder, so walking up from the file would stop at the first
-folder the agent cannot read. Listing a folder, a HEAD and
-reading a public profile write none, so an unchanged folder leaves no trace.
-A failed receipt is counted in the report and journaled, and never fails
-the pull.
+**No read receipts** (since 2026-12-18). The pull writes nothing on a
+member's pod. Its trace of a read is the snapshot's `provenance.ttl`, and
+the notifier will name the member and the file. Who read a pod, and who
+tried, is the provider's log to keep (EPIC9), not the reader's: on MoM's
+first pass no member had an `access-log/`, so every receipt failed. A
+member's file is read (GET) only when its key changed, so an unchanged
+folder costs one listing. `solid_read_resource` still writes its
+best-effort receipt until EPIC9 replaces it.
 
 **Interrupted snapshots**: before a snapshot is written, the file's entry in
 `sources.ttl` gets `sc:pendingSnapshot <folder>`, cleared once
@@ -187,8 +192,18 @@ collective's `sc:agent` (none: logged once, skipped). Both share one lock per
 collective: a second caller gets the running pass's report. Each pass logs
 one line of counts.
 
-**The report** is the input of the notifier still to come; fields are only
-added, never renamed. In code, `onPullReport(callback)` and
+An announcement does not trigger a pass. It adds a source, once per shared
+folder (step 2): nothing in the inbox says that a file was added or
+changed, and no message is expected per file. Files added to a followed
+folder later need no announcement: the next pass lists the folder and finds
+them (step 4). Change notifications (ADR 006 §4, the webhook trigger) are
+not built, so the schedule is the only trigger besides the tool; once they
+are, the schedule stays as the catch-up for missed ones. On MoM a pass runs
+every 5 minutes, so a new file reaches the channel within about 5 minutes.
+
+**The report** is the notifier's input (below); fields are only
+added, never renamed. One exception, before any consumer existed:
+`receipts` went with the read receipts (2026-12-18). In code, `onPullReport(callback)` and
 `lastReport(address)` (`src/pullScheduler.js`) give it:
 
 ```js
@@ -201,18 +216,54 @@ added, never renamed. In code, `onPullReport(callback)` and
     pendingHuman: [{ announcement, actor, object, reason }],
     notForThisCollective: [{ announcement, actor, object, target }],
   },
-  newSnapshots: [{ member /* nick */, memberWebId, sourceFile, snapshotFolder, file, contentType, size, sha256 }],
+  newSnapshots: [{ member /* nick */, memberWebId, sourceFile, snapshotFolder, file, contentType, size, sha256, change /* "new" | "changed" */ }],
   unchanged,                      // files whose key or bytes had not changed
   statusChanges: [{ source, member, file? /* a file's status */, from, to, at, reason }],
   anomalies: [{ kind, message, ...context }],  // key-absent, interrupted-snapshot, too-large, snapshot-exists, member-without-nick, ...
   notes: [{ kind, message, ...context }],      // not errors: former-address, snapshot-recovered
-  receipts: { written, failed },
 }
+```
+
+**The notifier** (`src/pullNotifier.js`, overlay#88) tells the collective's
+channel what each pass brought in, with no model in the path: one message
+per pass, POSTed to a Hermes webhook route in direct delivery
+(`deliver_only`), which posts it as is. It names each new snapshot's
+member and file, new or changed, and each announcement waiting for a
+person; never a line of a file. The member hears of the pull through that
+same message. A pass with nothing new sends nothing; more than 5 lines end
+in "… et N de plus". Anomalies stay out for now: several recur on every
+pass and need a dedup first. Routes come from `COLLECTIVE_PULL_NOTIFY`
+(below), never from `collective.ttl`, which is public. Each POST is signed
+with Hermes's generic V2 HMAC (`X-Webhook-Timestamp` in epoch seconds,
+`X-Webhook-Signature-V2` = hex HMAC-SHA256 of `<timestamp>.<body>`). A
+429, a 5xx or a network error is retried twice (15 s, then 60 s); Hermes
+answers 502 while Matrix is still connecting after a restart. Delivery
+never holds the pull. Each outcome goes to the journal (`tool: notify`).
+
+On the Hermes side, a route in the listening profile's `config.yaml`
+(under multiplexing, the default profile; the route names the profile
+that delivers, and is POSTed at `/p/<profile>/webhooks/<route>`):
+
+```yaml
+platforms:
+  webhook:
+    enabled: true
+    extra:
+      port: 8644
+      routes:
+        mom-team-matrix:
+          profile: bernard
+          secret: ${MOM_TEAM_WEBHOOK_SECRET}
+          signature: generic
+          deliver: matrix
+          deliver_only: true
+          prompt: "{text}"
+          deliver_extra: { chat_id: "!<room id>" }
 ```
 
 Not built yet ([`docs/collective-pipeline.md`](docs/collective-pipeline.md)):
 derived text (B), the webhook trigger (C), the settle delay of ADR 006 §3,
-`as:Undo`, the notifier.
+`as:Undo`.
 
 ### Who am I
 
@@ -376,6 +427,7 @@ Env vars (`mcp-connector/.env`, never committed):
 | `COLLECTIVE_PULL_COLLECTIVES` | unset | Comma-separated collective addresses (`…/collective.ttl` or its IRI) this connector pulls on a schedule. Unset: no scheduled pull (the `collective_pull` tool still works). |
 | `COLLECTIVE_PULL_INTERVAL_MS` | `300000` | Time between scheduled passes; `0` switches the schedule off. Rejected at startup if not a whole number. |
 | `COLLECTIVE_PULL_MAX_BYTES` | `52428800` (50 MiB) | Files larger than this are reported, not snapshotted. Rejected at startup if not a positive integer. |
+| `COLLECTIVE_PULL_NOTIFY` | unset | Where each pass's message goes: `<collective> <route URL> <secret>`, entries separated by `;`. The secret is the Hermes route's HMAC secret: a secret, never logged. A malformed entry is skipped with a warning. Unset: no message. |
 
 File/volume/path facts:
 - `identities.json` — server-authored on the VPS (excluded from `make

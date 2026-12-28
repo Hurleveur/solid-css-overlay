@@ -50,6 +50,7 @@ const collectiveGraph = require("./collectiveGraph");
 const profile = require("./profile");
 const { parseMaxBytes } = require("./snapshot");
 const pullScheduler = require("./pullScheduler");
+const pullNotifier = require("./pullNotifier");
 
 // Story 8.10: the ticket handed back by solid_prepare_upload must be an
 // absolute, public URL — the agent runs curl from its own shell, not from
@@ -87,6 +88,9 @@ const UPLOAD_REQUEST_TIMEOUT_MS = parsePositiveInt(
 // the schedule.
 const PULL_MAX_BYTES = parseMaxBytes(process.env.COLLECTIVE_PULL_MAX_BYTES);
 const PULL_SETTINGS = pullScheduler.parseSettings(process.env);
+// Where the pull's report goes (pullNotifier.js): a malformed entry is
+// skipped with a warning, never fatal, and its secret never logged.
+const NOTIFY_ROUTES = pullNotifier.parseNotifyConfig(process.env);
 
 const PORT = parsePort(process.env.PORT);
 const HOST = process.env.HOST || "127.0.0.1";
@@ -928,7 +932,7 @@ function buildMcpServer(identity) {
         "collective/snapshots/ with its provenance.ttl. Only the collective's own agent (sc:agent) may run it, and only " +
         "for a collective in the new layout (collective.ttl); otherwise it stops at step 0 and writes nothing. " +
         "No file content passes through you: you get the report (JSON), listing new snapshots, status changes and " +
-        "anomalies. Each member file read leaves a receipt in that member's access log; unchanged files are not read. " +
+        "anomalies. It writes nothing on members' pods; unchanged files are not read. " +
         "If a pass is already running for that collective, you get its report. A first pass over many files can " +
         "outlast this call (it then times out while the pass goes on): call again later to get that pass's report.",
       inputSchema: {
@@ -1234,6 +1238,13 @@ async function main() {
     settings: PULL_SETTINGS,
     findIdentity: (webId) => findIdentityByWebId(identities, webId),
     passOptions: pullOptions,
+  });
+  // Each finished pass, scheduled or by hand, to the collective's channel
+  // routes (COLLECTIVE_PULL_NOTIFY). Off when none is set.
+  pullNotifier.startNotifier({
+    routes: NOTIFY_ROUTES,
+    onPullReport: pullScheduler.onPullReport,
+    audit: appendAuditEntry,
   });
 
   const app = createMcpExpressApp({ host: HOST, allowedHosts: ALLOWED_HOSTS });

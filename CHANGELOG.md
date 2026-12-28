@@ -4,7 +4,30 @@ Versions are `<stock CSS version>-<n>`: a new stock release starts at `-1`, a
 new overlay on the same stock adds one. A tag `v<version>` publishes both
 images (`.github/workflows/build.yml`).
 
-## Unreleased
+## 7.3.0-15 — 2026-12-18
+
+- **Connector: the pull tells the collective's channel what came in**
+  (`src/pullNotifier.js`, #88). One message per pass with something new
+  ("mom-team · 1 dépôt / • nicolas : « brief.md », nouveau"), POSTed to a
+  Hermes webhook route in direct delivery, HMAC-signed (generic V2), no
+  model in the path. Routes in `COLLECTIVE_PULL_NOTIFY`, never in
+  `collective.ttl`. The report's `newSnapshots` entries gain `change`
+  (`new` or `changed`).
+- **Connector: the pull writes no read receipts.** It POSTed one into the
+  member's `access-log/` for each file read; on MoM's first pass no member
+  had that folder, so every one failed. Logging who reads a pod is the
+  provider's job (EPIC9); the pull's trace is each snapshot's
+  `provenance.ttl`, and the report no longer has `receipts`. The pull now
+  writes nothing on a member's pod. `solid_read_resource` keeps its
+  best-effort receipt for now.
+
+## 7.3.0-14 — 2026-12-16
+
+- **Connector: a `member-left` source resumes** when the member's profile
+  declares `org:memberOf` the collective again, with no new announcement.
+  Someone put on the roster by an email invitation before pressing join, who
+  shared first, was stuck in `member-left`. `member-removed` still never
+  resumes on its own.
 
 - **Invite a person by email** (`invite/`, a fourth component, only with
   `SMTP_HOST`). `POST /.account/invite/` with `{email, collective}` from a
@@ -38,6 +61,11 @@ images (`.github/workflows/build.yml`).
   5 min). They share one lock per collective. The size cap is
   `COLLECTIVE_PULL_MAX_BYTES` (50 MiB). The pass's report has a stable shape
   for the notifier to come (`onPullReport`).
+
+- **Gateway Dockerfile: the OVH module is pinned** (`caddy-dns/ovh@v1.1.0`,
+  #82). Unpinned, xcaddy took v1.1.1, which requires Caddy 2.11.9, and the
+  build against `CADDY_VERSION=2.11.4` failed. Not in either image; for the
+  gateways that copy this file.
 
 ## 7.3.0-13 — 2026-12-09
 

@@ -186,6 +186,8 @@ function momTeam({ members, nicks, nicolas, jason } = {}) {
   w.put(C + "profile/intra-agent", profile(C));
   w.put(N + "profile/card", nicolas || profile(N, { delegates: [NICOLAS_AGENT] }));
   w.put(J + "profile/card", jason || profile(J));
+  // Kept on purpose: a POST there would succeed, so a test that finds none
+  // shows the pull did not try (it writes no read receipts since 2026-12-18).
   w.folder(N + "access-log/");
   w.folder(J + "access-log/");
   w.put(NSHARE + "notes.md", "# Notes\n", "text/markdown");
@@ -275,9 +277,6 @@ test("a member's announcement, in the backoffice's exact shape, is followed and 
   assert.deepEqual(val("http://www.w3.org/ns/prov#wasAssociatedWith"), [AGENT]);
   assert.deepEqual(val(SC + "announcement"), [INBOX + "jason-1"]);
 
-  // One receipt per file read, in the member's own access log.
-  assert.equal(w.calls("POST", J + "access-log/").length, 2);
-  assert.equal(report.receipts.written, 2);
 
   const q = sourcesQuads(w);
   const statusOf = (s) => q.find((t) => t.subject.value === s && t.predicate.value === SC + "status").object.value;
@@ -288,14 +287,26 @@ test("a member's announcement, in the backoffice's exact shape, is followed and 
   assert.deepEqual(writes(w).filter((r) => r.url.startsWith(INBOX)), []);
 });
 
-test("receipts land in the member's access-log/ even when nothing above the shared folder is readable", async () => {
+test("a member's files are copied even when nothing above the shared folder is readable", async () => {
   const w = momTeam();
   w.deny.push({ prefix: J + "shared/", status: 403, when: () => !w.log[w.log.length - 1].url.startsWith(JSHARE) });
   w.put(INBOX + "j", announce(JASON, JSHARE));
   const report = await pull(w);
   assert.equal(report.newSnapshots.length, 2);
-  assert.deepEqual(report.receipts, { written: 2, failed: 0 });
-  assert.equal(w.calls("POST", J + "access-log/").length, 2);
+  assert.deepEqual(report.anomalies, []);
+});
+
+test("reading members' files writes nothing on their pods: no read receipt, no receipt anomaly", async () => {
+  const w = momTeam();
+  w.put(INBOX + "j", announce(JASON, JSHARE));
+  w.put(INBOX + "n", announce(NICOLAS, NSHARE));
+  const audit = [];
+  const report = await pull(w, { audit: (e) => audit.push(e) });
+  assert.equal(report.newSnapshots.length, 3, "every file read and copied");
+  assert.deepEqual(writes(w).filter((r) => r.url.startsWith(J) || r.url.startsWith(N)), []);
+  assert.deepEqual(w.log.filter((r) => r.url.includes("/access-log/")), []);
+  assert.deepEqual(report.anomalies.filter((a) => /receipt/.test(a.kind)), []);
+  assert.deepEqual(audit.filter((e) => e.tool === "read_receipt"), []);
 });
 
 test("Nicolas's real announcement names the former config.ttl address: followed, with a note", async () => {
@@ -316,7 +327,6 @@ test("Nicolas's real announcement names the former config.ttl address: followed,
   assert.equal(report.newSnapshots[0].sourceFile, NSHARE + "notes.md");
   assert.equal(report.newSnapshots[0].member, "nicolas");
   assert.ok(report.notes.some((n) => n.kind === "former-address"));
-  assert.equal(w.calls("POST", N + "access-log/").length, 1);
 });
 
 test("an as:target naming another collective is not for us; a non-member waits for a person; both are processed once", async () => {
@@ -365,7 +375,7 @@ test("re-shares of one folder make one source, every announcement linked to it",
 
 /* ── Step 4: keys, hashes, snapshots ─────────────────────────────────── */
 
-test("an unchanged listing key: no GET of the member's files, no receipt", async () => {
+test("an unchanged listing key: no GET of the member's files", async () => {
   const w = momTeam();
   w.put(INBOX + "j", announce(JASON, JSHARE));
   await pull(w);
@@ -374,11 +384,9 @@ test("an unchanged listing key: no GET of the member's files, no receipt", async
   assert.equal(report.newSnapshots.length, 0);
   assert.equal(report.unchanged, 2);
   assert.deepEqual(w.calls("GET", JSHARE).filter((r) => r.url !== JSHARE), [], "only the listing");
-  assert.deepEqual(w.calls("POST", J + "access-log/"), []);
-  assert.equal(report.receipts.written, 0);
 });
 
-test("a changed key with the same bytes: read once (one receipt), no new snapshot, the key updated", async () => {
+test("a changed key with the same bytes: read once, no new snapshot, the key updated", async () => {
   const w = momTeam();
   w.put(INBOX + "j", announce(JASON, JSHARE));
   await pull(w);
@@ -388,7 +396,6 @@ test("a changed key with the same bytes: read once (one receipt), no new snapsho
   assert.equal(report.newSnapshots.length, 0);
   assert.equal(report.unchanged, 2);
   assert.equal(w.calls("GET", JSHARE + "plan.md").length, 1);
-  assert.equal(w.calls("POST", J + "access-log/").length, 1);
   assert.deepEqual(w.calls("PUT", SNAP + "jason/"), []);
   // Next pass compares to the new key: no read at all.
   w.log.length = 0;
@@ -407,6 +414,9 @@ test("changed bytes make a new snapshot beside the old one, which stays", async 
   assert.notEqual(second.newSnapshots[0].snapshotFolder, before.snapshotFolder);
   assert.equal(w.text(before.file), "# Plan\n");
   assert.equal(w.text(second.newSnapshots[0].file), "# Plan v2\n");
+  // The notifier's word for it: the first snapshot of a file is new, the next ones changed.
+  assert.deepEqual(first.newSnapshots.map((s) => s.change), ["new", "new"]);
+  assert.equal(second.newSnapshots[0].change, "changed");
 });
 
 test("412: a snapshot target that exists is reported and never overwritten", async () => {
@@ -490,6 +500,31 @@ test("removed from the roster: member-removed; profile without org:memberOf: mem
   assert.ok(report.anomalies.some((a) => a.kind === "nick-without-member"));
 });
 
+test("member-left resumes when the profile declares org:memberOf again; member-removed never does on its own", async () => {
+  // An email invitation puts Nicolas on the roster before he presses join
+  // (overlay#83, backoffice#74), and he shares first.
+  const w = momTeam();
+  w.put(N + "profile/card", profile(N, { memberOf: [] }));
+  w.put(INBOX + "n", announce(NICOLAS, NSHARE));
+  w.put(INBOX + "j", announce(JASON, JSHARE));
+  let report = await pull(w);
+  assert.ok(report.statusChanges.some((s) => s.source === NSHARE && s.to === "member-left"));
+  assert.equal(report.newSnapshots.filter((s) => s.memberWebId === NICOLAS).length, 0);
+
+  // Jason is removed by the collective, then put back on the roster.
+  w.put(C + "collective/members.ttl", roster([NICOLAS]));
+  await pull(w);
+  w.put(C + "collective/members.ttl", roster([NICOLAS, JASON]));
+
+  // He joins: both sides say yes, with no new announcement. Pulled in the same pass.
+  w.put(N + "profile/card", profile(N));
+  report = await pull(w);
+  const changes = Object.fromEntries(report.statusChanges.map((s) => [s.source, s.to]));
+  assert.deepEqual(changes, { [NSHARE]: "followed" });
+  assert.ok(report.newSnapshots.some((s) => s.memberWebId === NICOLAS));
+  assert.equal(report.newSnapshots.filter((s) => s.memberWebId === JASON).length, 0);
+});
+
 test("org:memberOf kept in the extended profile still counts", async () => {
   const w = momTeam({ nicolas: `${PREFIXES}\n<#me> pim:storage <${N}> ; <http://www.w3.org/2000/01/rdf-schema#seeAlso> <${N}profile/about.ttl> .` });
   w.put(N + "profile/about.ttl", `${PREFIXES}\n<${NICOLAS}> org:memberOf <${GROUP}> .`);
@@ -535,7 +570,7 @@ test("the report's shape is stable (the notifier's input)", async () => {
   const w = momTeam();
   const report = await pull(w);
   assert.deepEqual(Object.keys(report).sort(), [
-    "agent", "announcements", "anomalies", "collective", "finishedAt", "newSnapshots", "notes", "receipts", "startedAt", "statusChanges", "stopped", "unchanged",
+    "agent", "announcements", "anomalies", "collective", "finishedAt", "newSnapshots", "notes", "startedAt", "statusChanges", "stopped", "unchanged",
   ]);
   assert.deepEqual(Object.keys(report.announcements).sort(), ["notForThisCollective", "pendingHuman", "processed"]);
   assert.equal(report.collective, GROUP);
