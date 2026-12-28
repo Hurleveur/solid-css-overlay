@@ -31,9 +31,10 @@
 # Invitations by email (invite/, README): each one sends a mail from the
 # server's address, so one caller gets 10 a minute here, on top of the server's
 # own limits. An empty key is not limited, so every other request passes.
-map $uri $invite_client {
-    /.account/invite/  $binary_remote_addr;
-    default            "";
+# POST only: a browser asks first with OPTIONS, which sends nothing.
+map $request_method:$uri $invite_client {
+    POST:/.account/invite/  $binary_remote_addr;
+    default                 "";
 }
 limit_req_zone $invite_client zone={{INSTANCE_NAME}}_invite:1m rate=10r/m;
 

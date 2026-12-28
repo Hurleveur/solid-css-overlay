@@ -387,8 +387,14 @@ The route exists only with the first three set:
   fails with the reason.
 - `INVITE_PER_HOUR`: invitations one account may send per hour, default 20.
 - `INVITE_PER_DAY`: invitations the whole server may send per day, default 200.
+  One account may send a quarter of it.
 
-One address gets at most 3 invitations a day, whoever sends them. The counts
+An instance that mounts its own copy of `config/instance.json` or `suffix.json`
+adds the import `css:config/identity/handler/invite.json` to it; without it the
+route stays off.
+
+One address gets at most 3 invitations a day, whoever sends them and whatever
+its `+tag`. The counts
 are on disk, under hashed names, and expire by themselves.
 
 **Who can invite**: the account that owns the pod, when `collective.ttl` or

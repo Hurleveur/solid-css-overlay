@@ -28,9 +28,9 @@ function makeWorld({ perHour = 20, perDay = 200, origins = [BACKOFFICE], failMai
   world.handler = new InviteHandler({
     baseUrl: BASE, cookieName: 'css-account', backofficeUrl: `${BACKOFFICE}/`, allowedOrigins: origins, perHour, perDay,
     targetExtractor: { handleSafe: async ({ request }) => ({ path: new URL(request._full ?? request.url, BASE).href }) },
-    cookieStore: { get: async (c) => ({ [OWNER_COOKIE]: 'owner', 'other-cookie': 'other' })[c] },
+    cookieStore: { get: async (c) => ({ [OWNER_COOKIE]: 'owner', 'other-cookie': 'other' })[c] ?? (/^owner-\d$/.test(c) ? c : undefined) },
     podStore: {
-      findPods: async (accountId) => accountId === 'owner' ?
+      findPods: async (accountId) => accountId.startsWith('owner') ?
         [{ id: 'op', baseUrl: OWNER_POD }, { id: 'op2', baseUrl: OWNER_POD_2 }] :
         [{ id: 'xp', baseUrl: 'https://other.pod.example.org/' }],
     },
@@ -203,21 +203,30 @@ test('429 after the hourly limit, counted per account whatever the pod, and free
   }
 });
 
-test('one address gets three mails a day at most, and the server sends its daily number at most', async () => {
+test('one address gets three mails a day at most, whoever sends them and whatever its +tag', async () => {
   mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
   try {
-    const world = makeWorld({ perDay: 5 });
-    for (let i = 0; i < 3; i++) assert.equal((await invite(world)).status, 202);
+    const world = makeWorld();
+    for (const address of ['alice@example.org', 'alice+1@example.org', 'alice+a+b@example.org']) assert.equal((await invite(world, address)).status, 202);
+    assert.deepEqual((await invite(world, 'alice+2@example.org', { cookie: 'owner-1' })).json, { error: 'address' });
     assert.deepEqual((await invite(world, 'ALICE@example.org')).json, { error: 'address' });
     assert.equal((await invite(world, 'b@example.org')).status, 202);
-    assert.equal((await invite(world, 'c@example.org')).status, 202);
-    assert.deepEqual((await invite(world, 'd@example.org')).json, { error: 'server' });
-    assert.equal(world.mails.length, 5);
+    assert.deepEqual(world.mails.map((mail) => mail.recipient), ['alice@example.org', 'alice+1@example.org', 'alice+a+b@example.org', 'b@example.org']);
     mock.timers.tick(24 * 60 * 60 * 1000 + 1);
     assert.equal((await invite(world)).status, 202);
   } finally {
     mock.timers.reset();
   }
+});
+
+test('the server sends its daily number at most, and one account a quarter of it', async () => {
+  const world = makeWorld({ perDay: 8 });
+  for (let sender = 1; sender <= 4; sender++) {
+    for (let i = 0; i < 2; i++) assert.equal((await invite(world, `p${sender}${i}@example.org`, { cookie: `owner-${sender}` })).status, 202);
+    if (sender === 1) assert.deepEqual((await invite(world, 'more@example.org', { cookie: 'owner-1' })).json, { error: 'account' });
+  }
+  assert.deepEqual((await invite(world, 'late@example.org', { cookie: 'owner-5' })).json, { error: 'server' });
+  assert.equal(world.mails.length, 8);
 });
 
 test('a restart does not empty the limits, and the addresses are not readable in what is stored', async () => {
@@ -226,7 +235,7 @@ test('a restart does not empty the limits, and the addresses are not readable in
   assert.equal((await invite(makeWorld({ perHour: 1, limits }), 'b@example.org')).status, 429);
   const stored = [];
   for await (const entry of limits.entries()) stored.push(entry);
-  assert.equal(stored.length, 3);
+  assert.equal(stored.length, 4);
   assert.ok(!JSON.stringify(stored).includes('alice'));
 });
 
@@ -245,14 +254,17 @@ test('a refused request (400, 401, 403) does not use up the limit', async () => 
   assert.equal((await invite(world, 'alice@example.org')).status, 202);
 });
 
-test('a mail that cannot go is 502, and does not count against the address', async () => {
-  const world = makeWorld({ failMail: 4 });
+test('a mail that cannot go is 502, and does not count against the address or the server', async () => {
+  const world = makeWorld({ failMail: 4, perDay: 17 });
   for (let i = 0; i < 4; i++) {
     const res = await invite(world);
     assert.equal(res.status, 502);
     assert.deepEqual(res.json, { error: 'mail' });
   }
   assert.equal((await invite(world)).status, 202);
+  const counts = [];
+  for await (const [, entry] of world.limits.entries()) counts.push(entry.payload.length);
+  assert.deepEqual(counts.sort(), [1, 1, 5, 5]);
 });
 
 test('every address accepted here is one CSS lets sign up with', async () => {

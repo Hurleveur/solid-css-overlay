@@ -13,9 +13,11 @@ images (`.github/workflows/build.yml`).
   account and pod there. Only the owner of the pod whose root holds the
   collective's description can call it. Limits, kept across restarts: 20 per
   account per hour (`INVITE_PER_HOUR`), 200 per day for the server
-  (`INVITE_PER_DAY`), 3 per day to one address. Off unless `SMTP_HOST`,
+  (`INVITE_PER_DAY`, a quarter of it per account), 3 per day to one address. Off unless `SMTP_HOST`,
   `BACKOFFICE_URL` and `INVITE_CORS_ORIGINS` are all set; `provider.json` then
   gains `invite.endpoint`. The nginx template limits the route by caller too.
+  An instance that mounts its own copy of the config adds the import
+  `css:config/identity/handler/invite.json`.
   Draft ADR: `docs/adr-drafts/invite-by-email.md`.
 
 ## 7.3.0-15 — 2026-12-18

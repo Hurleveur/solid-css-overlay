@@ -102,8 +102,9 @@ class Refusal extends Error {
  * site, so the allow-list is what keeps another pod's page from inviting in
  * its visitor's name.
  *
- * LIMITS: anyone who can sign up can make such a file, so three limits hold
- * the mail back: per account, per address written to, and for the server.
+ * LIMITS: anyone who can sign up can make such a file, so limits hold the
+ * mail back: per account (by hour and by day), per address written to, and
+ * for the server.
  */
 export class InviteHandler extends HttpHandler {
   protected readonly logger = getLoggerFor(this);
@@ -161,7 +162,10 @@ export class InviteHandler extends HttpHandler {
 
     const limits: Limit[] = [
       { name: 'account', key: `account:${accountId}`, max: this.args.perHour, window: HOUR },
-      { name: 'address', key: `address:${email}`, max: PER_ADDRESS, window: DAY },
+      // One account cannot use up the day of every other collective.
+      { name: 'account', key: `account-day:${accountId}`, max: Math.ceil(this.args.perDay / 4), window: DAY },
+      // Without the +tag, which reaches the same mailbox at most providers.
+      { name: 'address', key: `address:${email.replace(/\+[^@]*(?=@)/u, '')}`, max: PER_ADDRESS, window: DAY },
       { name: 'server', key: 'server', max: this.args.perDay, window: DAY },
     ];
     const at = Date.now();
@@ -170,8 +174,12 @@ export class InviteHandler extends HttpHandler {
       await this.mail(email, collective);
     } catch (error: unknown) {
       this.logger.error(`Invite mail failed: ${error instanceof Error ? error.message : String(error)}`);
-      // They got nothing, so it does not count against them. It still counts for the sender and the server.
-      await this.oneAtATime(async(): Promise<void> => this.giveBack(limits[1], at));
+      // Nothing went out, so it does not count against the person or the server. It still counts for the sender.
+      await this.oneAtATime(async(): Promise<void> => {
+        for (const limit of limits.filter(({ name }): boolean => name !== 'account')) {
+          await this.giveBack(limit, at);
+        }
+      });
       throw new Refusal(502, { error: 'mail' });
     }
     this.logger.info(`Sent an invitation to ${collective}`);

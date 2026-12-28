@@ -29,8 +29,8 @@ The request's Origin must be in `INVITE_CORS_ORIGINS`: the account cookie is sen
 Where anyone can sign up, anyone can make a pod and write such a file. The check above stops accidents, not abuse; the limits are what protects the server's mail address and the people written to:
 
 - 20 an hour per account (`INVITE_PER_HOUR`);
-- 200 a day for the whole server (`INVITE_PER_DAY`), because accounts are free to make;
-- 3 a day to one address, whoever sends them.
+- 200 a day for the whole server (`INVITE_PER_DAY`), because accounts are free to make, and a quarter of it (50) per account, so one account cannot use up everyone's day;
+- 3 a day to one address, whoever sends them and whatever its `+tag`.
 
 They are kept in the server's storage, so a restart does not empty them. The nginx template also limits the route per caller.
 
@@ -50,7 +50,7 @@ Only with mail (`SMTP_HOST`), a backoffice for the mail to link to (`BACKOFFICE_
 - An invited person is on no roster and has no access until they ask to join and the owner accepts. The owner sees nothing between the invitation and the request.
 - The person can sign up with another address than the one invited. Nothing links the two.
 - An owner who hits the limit for an address learns that it was invited three times that day, possibly by someone else. It says nothing about an account.
-- The `BaseHttpHandler` override restates stock's list; a CSS bump compares it with `config/http/handler/default.json`, like the consent override.
+- The `BaseHttpHandler` override restates stock's list; `scripts/check-overrides.sh` fails when stock changes `config/http/handler/default.json`.
 - Stock Caddy has no rate limit, so an instance behind the Caddy template has the server's own limits only.
 
 ## Open

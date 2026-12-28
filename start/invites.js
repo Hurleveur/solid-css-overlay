@@ -9,7 +9,7 @@
 // not an interaction route: it answers its own statuses and JSON bodies to a
 // page on another origin (a backoffice), which CSS's own JSON error format
 // would hide. Override restates BaseHttpHandler's list with it inserted;
-// the CSS bump check in the README says to compare it with http/handler/default.json.
+// scripts/check-overrides.sh fails when stock changes http/handler/default.json.
 //
 //   INVITE_CORS_ORIGINS  comma-separated origins of the backoffices allowed to call
 //   INVITE_PER_HOUR      invitations one account may send per hour (default 20)
@@ -98,4 +98,4 @@ if (backofficeUrl) {
 }
 
 fs.writeFileSync(out, JSON.stringify({ "@context": context, "@graph": graph }, null, 2) + "\n", { mode: 0o600 });
-console.log(backofficeUrl ? "[solid-css-overlay] invite: route ready at /.account/invite/" : "[solid-css-overlay] invite: off (needs SMTP_HOST, INVITE_CORS_ORIGINS and an https BACKOFFICE_URL)");
+console.log(backofficeUrl ? "[solid-css-overlay] invite: route ready at /.account/invite/" : "[solid-css-overlay] invite: off (needs SMTP_HOST, INVITE_CORS_ORIGINS, an https BACKOFFICE_URL, and a config that imports identity/handler/invite.json)");
