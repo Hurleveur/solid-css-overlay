@@ -255,7 +255,17 @@ test('a refused request (400, 401, 403) does not use up the limit', async () => 
 });
 
 test('a mail server that cannot be reached is 502, and counts only for the hour', async () => {
-  const world = makeWorld({ failMail: 4, perDay: 4 });
+  for (const failure of [
+    { code: 'ESOCKET', syscall: 'connect' },
+    { code: 'ESOCKET', errors: [{ syscall: 'connect' }, { syscall: 'connect' }] },
+    { code: 'ETIMEDOUT', timeoutType: 'CONNECT_TIMEOUT' },
+    { code: 'EDNS', syscall: 'getaddrinfo' },
+    { code: 'EAUTH', command: 'AUTH PLAIN' },
+  ]) await neverSent(failure);
+});
+
+async function neverSent(failure) {
+  const world = makeWorld({ failMail: 4, perDay: 4, failure });
   for (let i = 0; i < 4; i++) {
     const res = await invite(world);
     assert.equal(res.status, 502);
@@ -264,8 +274,8 @@ test('a mail server that cannot be reached is 502, and counts only for the hour'
   assert.equal((await invite(world)).status, 202);
   const counts = [];
   for await (const [, entry] of world.limits.entries()) counts.push(entry.payload.length);
-  assert.deepEqual(counts.sort(), [1, 1, 1, 5]);
-});
+  assert.deepEqual(counts.sort(), [1, 1, 1, 5], JSON.stringify(failure));
+}
 
 test('a mail that may have gone, or was refused, counts everywhere: failures are no way around the limits', async () => {
   for (const failure of [{ code: 'ETIMEDOUT', command: 'CONN' }, { code: 'ECONNECTION', command: 'CONN' }, { code: 'EENVELOPE', command: 'RCPT TO' }]) {

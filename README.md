@@ -374,8 +374,9 @@ learn it.
 
 Answers: `202 {}`, `400`, `401`, `403` (not the owner of a collective at that
 address), `429 { "error": "account" | "address" | "server" }` (which limit),
-`502 { "error": "mail" }` (the mail did not go; it counts against the limits
-unless the mail server could not be reached). The component is `invite/`; the
+`502 { "error": "mail" }` (the mail did not go; it counts for the hour, and
+for the other limits too unless the mail server was never reached or refused
+the sign-in). The component is `invite/`; the
 decision and what was rejected, `docs/adr-drafts/invite-by-email.md`.
 
 Configuration, in the instance's `.env` (`instance-template/.env.example`).

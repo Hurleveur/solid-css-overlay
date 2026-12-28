@@ -73,8 +73,11 @@ interface Limit {
 
 /** Nodemailer could not find, reach or sign in to the mail server. */
 function neverSent(error: unknown): boolean {
-  const { code, syscall } = (error ?? {}) as { code?: string; syscall?: string };
-  return code === 'EDNS' || code === 'EAUTH' || syscall === 'connect';
+  const { code, syscall, timeoutType, errors } = (error ?? {}) as
+    { code?: string; syscall?: string; timeoutType?: string; errors?: { syscall?: string }[] };
+  return code === 'EDNS' || code === 'EAUTH' || syscall === 'connect' || timeoutType === 'CONNECT_TIMEOUT' ||
+    // A host with several addresses, none of which answered.
+    Boolean(errors?.length && errors.every((one): boolean => one.syscall === 'connect'));
 }
 
 class Refusal extends Error {
