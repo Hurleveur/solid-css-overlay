@@ -4,7 +4,7 @@ Versions are `<stock CSS version>-<n>`: a new stock release starts at `-1`, a
 new overlay on the same stock adds one. A tag `v<version>` publishes both
 images (`.github/workflows/build.yml`).
 
-## Unreleased
+## 7.3.0-16 — 2026-12-30
 
 - **A useful page when a shared address is not public.** Stock said "Not
   logged in", with links to a list of Solid apps and to server recipes. The
