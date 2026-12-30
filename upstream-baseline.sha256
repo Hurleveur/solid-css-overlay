@@ -18,3 +18,6 @@ bcf1c2377eb25f2f98bd697e55e3f4030f4a1cdff93b1c7500e16e9eb07246dd  identity/passw
 5959dfa82a88b4c253b85b85cf506d4e3e9890d23f66e0657dfa1e0775341f2a  pod/base/README$.md.hbs
 8fdf3ed1f59a7cb67a9a216ea227ebf638aa058e66bafe0707810c1901182985  pod/base/profile/card$.ttl.hbs
 8c073339663960b90b970e6c39d9ce6313b1a05043dc1d026f65345d1e1f90ba  root/intro/wac/.acl
+30539b0da5b61657e7692a305043ebbae1a821076ef16602ccf7a2ab8ef643d6  error/main.md.hbs
+74108a1f80a7fe4db4802d980ad42a665eaf7b2ecfe8cb957a19fd597ed5610a  error/descriptions/H401.md.hbs
+26e950fbca7f1700b4731269f353e6bba2c7b1e4dd0bca40d468fab2b49f8c0a  error/descriptions/E0002.md.hbs

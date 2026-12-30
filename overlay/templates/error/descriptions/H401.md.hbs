@@ -1,0 +1,35 @@
+{{!-- Override of CSS 7.3.0 error/descriptions/H401.md.hbs (upstream-baseline.sha256).
+    The page of an address that is not public, a file or a folder. Stock spoke
+    of "logged in agents" and sent people to a list of Solid apps and to server
+    recipes. An address where nothing exists gives this same page: never add
+    words that tell the two apart.
+    The sign-in link stays hidden, without an address, until the script knows
+    the instance's backoffice (provider.json apps.backoffice, BACKOFFICE_URL).
+    The page's address goes into it through URL, never through markup. --}}
+# This is shared with certain people only
+
+## Was this shared with your account?
+
+If so, sign in with that account to open it.
+<span id="openElsewhere">Do it in the app where you normally sign in, and open this address there.</span>
+
+<p class="actions hidden" id="openHere"><a class="button primary" id="openHereLink">Sign in to open it</a></p>
+
+## No account, or not sure?
+
+Ask the person who sent you the link. Creating an account will not open it.
+
+<script>
+  fetch('/.well-known/css/provider.json', { cache: 'no-cache' })
+    .then((r) => r.ok ? r.json() : null)
+    .then((d) => {
+      const backoffice = d?.apps?.backoffice?.url;
+      if (typeof backoffice !== 'string' || !backoffice.startsWith('https://')) return;
+      const target = new URL(backoffice);
+      target.searchParams.set('open', location.origin + location.pathname + location.search);
+      document.getElementById('openHereLink').href = target.href;
+      document.getElementById('openHere').classList.remove('hidden');
+      document.getElementById('openElsewhere').remove();
+    })
+    .catch(() => {});
+</script>

@@ -322,6 +322,80 @@ await w.goto(`${base}/.account/login/password/forgot/`);
 await submitReady(w);
 await shot(w, "12-forgot");
 
+// An address that is not public (templates/error/descriptions/H401.md.hbs).
+// Stock said "Not logged in" and linked a list of Solid apps and server
+// recipes. A private file, a private folder and an address where nothing
+// exists must read the same, or the page tells which files exist.
+{
+  const closed = await fresh.newPage();
+  closed.on("pageerror", (e) => pageErrors.push(e.message));
+  const pod = podUrl("nicolas");
+  // What must never be on the page, whatever the instance.
+  const unwanted = async (p) => p.$eval("main", (m) => ({
+    links: [...m.querySelectorAll("a[href]")].map((a) => a.href),
+    words: m.innerText.match(/\bagents?\b|\bresource|solid app|configure|log(ged)? in|technical details|no further details/gi) || [],
+  }));
+  const texts = [];
+  for (const [what, path] of [["file", "settings/privateTypeIndex.ttl"], ["folder", "settings/"], ["missing", "settings/nothing-here.ttl"],
+    // Tries to close the attribute, add markup, and add its own ?open= and host.
+    ["hostile", "settings/\"><img src=x id=injected>'&open=https://evil.example/?a=1&open=https://evil.example/#@evil.example"]]) {
+    const res = await closed.goto(pod + path);
+    await closed.waitForLoadState("networkidle");
+    check(res.status() === 401, `not public, ${what}: the status stays 401 (${res.status()})`);
+    texts.push(await closed.innerText("main"));
+    const { links, words } = await unwanted(closed);
+    check(words.length === 0, `not public, ${what}: none of stock's words (${words.join(", ")})`);
+    const visible = await closed.isVisible("#openHereLink");
+    if (backoffice) {
+      const address = await closed.evaluate(() => location.href.replace(/#.*/, ""));
+      const target = new URL(links[0] || "about:blank");
+      check(visible && links.length === 1 && target.href.startsWith(`${backoffice}?open=`),
+        `not public, ${what}: one link, to the backoffice (${links.join(" ")})`);
+      check([...target.searchParams.keys()].join() === "open" && target.searchParams.get("open") === address && !target.hash,
+        `not public, ${what}: it carries exactly this address (${target.searchParams.get("open")})`);
+      check(!(await closed.isVisible("#openElsewhere")), `not public, ${what}: the words for no button are gone`);
+    } else {
+      check(!visible && links.length === 0 && (await closed.isVisible("#openElsewhere")), `not public, ${what}: no backoffice, words and no link (${links.join(" ")})`);
+    }
+    const head = await closed.$eval("body > header", (h) => ({ links: h.querySelectorAll("a").length, words: h.innerText.trim() }));
+    check(head.links === 0 && head.words === new URL(base).host, `not public, ${what}: the header is the server's name, no link (${head.links}, ${head.words})`);
+    check((await closed.$("#injected")) === null, `not public, ${what}: the address adds no markup`);
+    if (what === "file") await shot(closed, "13-not-public");
+  }
+  check(/Was this shared with your account\?[\s\S]*No account, or not sure\?[\s\S]*Ask the person who sent you the link/.test(texts[0]), "not public: the two cases, in order");
+  check(new Set(texts).size === 1, "not public: a file, a folder and nothing at all read the same");
+
+  const plain = await browser.newContext({ javaScriptEnabled: false });
+  const noScript = await plain.newPage();
+  await noScript.goto(`${pod}settings/privateTypeIndex.ttl`);
+  check(!(await noScript.isVisible("#openHereLink")) && (await noScript.isVisible("#openElsewhere")) && (await noScript.isVisible("text=Ask the person who sent you the link")),
+    "not public, no JavaScript: the words and the second case, no dead button");
+  await plain.close();
+
+  // Programs get stock's answer, byte for byte (the blank node's id apart).
+  const ask = async (accept) => {
+    const res = await fetch(`${base}/.acl`, { headers: { accept } });
+    return `${res.status} ${res.headers.get("content-type")} ${(await res.text()).replace(/_:\w+|<b\d+>/g, "<b>")}`;
+  };
+  const json = await ask("application/json");
+  check(json === '401 application/json {"name":"UnauthorizedHttpError","message":"","statusCode":401,"errorCode":"H401","details":{}}', `not public: JSON is stock's (${json})`);
+  const turtle = await ask("text/turtle");
+  check(turtle === '401 text/turtle <b> <http://purl.org/dc/terms/title> "UnauthorizedHttpError";\n    <http://purl.org/dc/terms/description> "".\n', `not public: Turtle is stock's (${JSON.stringify(turtle)})`);
+
+  // The other stock page that linked the list of apps: a sign-in step posted
+  // to outside a sign-in (E0002), what a form does without scripts.
+  const step = await fetch(`${base}/.account/oidc/consent/`, { method: "POST", headers: { accept: "text/html", "content-type": "application/json" }, body: "{}" });
+  // Only <main>: main.html.ejs names technical details in its own script.
+  const mainOf = async (res) => (await res.text()).replace(/^[\s\S]*?<main>|<\/main>[\s\S]*$/g, "");
+  const stepHtml = await mainOf(step);
+  check(step.status === 400 && /one step of a sign-in/.test(stepHtml) && !/<a /.test(stepHtml), `a sign-in step outside a sign-in: our words, no link (${step.status})`);
+
+  // A page with nothing more to say does not announce technical details.
+  const gone = await fetch(`${base}/.account/nothing-here/`, { headers: { accept: "text/html" } });
+  check(gone.status === 404 && !/Technical details/.test(await mainOf(gone)), `not found: no empty "Technical details" (${gone.status})`);
+  await closed.close();
+}
+
 // Account admin (account-admin/ + admin/admin.js, solid-kit ADR 012). Stock
 // CSS lists no other account and deletes none, so a pod name once taken
 // stayed taken and every test round burned names. The gate: the admin tool,
