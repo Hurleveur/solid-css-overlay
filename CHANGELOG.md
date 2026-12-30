@@ -4,6 +4,22 @@ Versions are `<stock CSS version>-<n>`: a new stock release starts at `-1`, a
 new overlay on the same stock adds one. A tag `v<version>` publishes both
 images (`.github/workflows/build.yml`).
 
+## Unreleased
+
+- **A useful page when a shared address is not public.** Stock said "Not
+  logged in", with links to a list of Solid apps and to server recipes. The
+  page now says the address is shared with certain people only, and gives two
+  cases: shared with your account, "Sign in to open it", a button to the
+  instance's backoffice (`BACKOFFICE_URL`, `?open=<this address>`; without
+  one, words and no button); no account or not sure, ask the person who sent
+  the link. A private file, a private folder and an address where nothing
+  exists read the same. Its header is the server's name only: "Your pod" and
+  the link to the welcome page are not for a visitor. The status stays 401,
+  and JSON and Turtle answers are stock's. The other stock page with a link to
+  the apps list, a sign-in step opened outside a sign-in, lost it too, and an
+  error page no longer ends on an empty "Technical details". Three more stock
+  templates in `upstream-baseline.sha256`.
+
 ## 7.3.0-15 — 2026-12-18
 
 - **Connector: the pull tells the collective's channel what came in**

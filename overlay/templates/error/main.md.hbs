@@ -1,0 +1,31 @@
+{{!-- Override of CSS 7.3.0 error/main.md.hbs (upstream-baseline.sha256).
+    Changed: "Technical details" only when there is a message; stock closed
+    every other error page with "No further details available". --}}
+{{#if description}}
+{{{ description }}}
+{{else}}
+# {{ name }}
+{{/if}}
+
+{{#if message}}
+## Technical details
+{{ message }}
+{{/if}}
+
+{{#if stack}}
+```
+{{ stack }}
+```
+{{/if}}
+
+{{#if cause}}
+## Cause
+{{#if cause.message}}
+{{ cause.message }}
+{{/if}}
+{{#if cause.stack}}
+```
+{{ cause.stack }}
+```
+{{/if}}
+{{/if}}

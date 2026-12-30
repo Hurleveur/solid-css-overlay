@@ -34,14 +34,21 @@
        carries no instance name of its own. -->
   <!-- INSTANCE: the mark (any SVG drawn with currentColor or the classes main.css
        colours), the name, and the home link's label. -->
+  <!-- On the page of an address that is not public (error/descriptions/H401.md.hbs)
+       the reader is a visitor: only the server's name, and no link, as the welcome
+       page behind it invites people to make an account, which would not help. -->
+  <% const visitor = htmlBody.includes('id="openHere"'); %>
   <header>
-    <a href="<%= baseUrl %>" id="brand-home" aria-label="Back to your pod home">
+    <% if (visitor) { %><span class="brand-plain"><% } else { %><a href="<%= baseUrl %>" id="brand-home" aria-label="Back to your pod home"><% } %>
       <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="4"></rect><circle cx="16" cy="16" r="8"></circle><circle cx="16" cy="16" r="2.5"></circle></svg>
-    </a>
+    <% if (visitor) { %></span>
+    <p class="brand-name"><%= new URL(baseUrl).host %></p>
+    <% } else { %></a>
     <div>
       <p class="brand-name">Your pod</p>
       <div class="brand-sub"><%= new URL(baseUrl).host %></div>
     </div>
+    <% } %>
   </header>
   <!-- During an OIDC interaction (consent, pick-webid: /.account/oidc/…) the mark is
        plain branding: a link home abandons the sign-in the app started, which a person

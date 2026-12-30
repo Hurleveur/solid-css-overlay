@@ -154,8 +154,11 @@ it lists; stock CSS has no such file, which means "nothing beyond Solid".
   Beside `capabilities`, not in it: an app next to the server, not something
   the server does. The stock welcome page then turns "Create an account" into
   "Start here" to it, and an account page with no pod points to it (not while
-  an app is waiting for the sign-in). A welcome page an instance mounts from
-  its design-system repo gets neither: it names its apps itself.
+  an app is waiting for the sign-in), and the page of an address that is not
+  public gets its "Sign in to open it" button, to `<backoffice>?open=<address>`
+  (without a backoffice it says so in words). A welcome page an instance
+  mounts from its design-system repo gets no "Start here": it names its apps
+  itself.
 - **A public contract**: fields are only ever added, never renamed or removed.
   It grants nothing: the connector keeps `ONBOARD_CORS_ORIGINS`.
   `scripts/check-overrides.sh` checks it is served and agrees with
@@ -381,7 +384,7 @@ The skin audit (contrast, complete slot set) lives in solid-kit:
 |---|---|
 | `Dockerfile` | stock CSS + everything below |
 | `config/instance.json`, `config/suffix.json` | the two configs; the comments say why each line differs from stock |
-| `overlay/` | the pages: `main.html.ejs`, `main.css`, `pod-ui.js`, `pod-layout.js`, `templates/identity/**`, `templates/pod/base/README$.md.hbs` (a new pod's README), `welcome/`, `doc-view/` (generated from solid-kit, `SOURCE`) |
+| `overlay/` | the pages: `main.html.ejs`, `main.css`, `pod-ui.js`, `pod-layout.js`, `templates/identity/**`, `templates/pod/base/README$.md.hbs` (a new pod's README), `templates/error/` (an address that is not public, and other error pages), `welcome/`, `doc-view/` (generated from solid-kit, `SOURCE`) |
 | `skins/pod/` | the default skin |
 | `pod-name-guard/` | component 1: pod names that make valid hostnames |
 | `account-admin/` | component 2: list accounts, delete one with its pods (solid-kit ADR 012) |

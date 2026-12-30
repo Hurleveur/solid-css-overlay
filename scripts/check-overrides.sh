@@ -62,6 +62,8 @@ if [ -n "$url" ]; then
   # match, curl dies of SIGPIPE (exit 23), and a stylesheet that IS ours was
   # reported stock (Maps of Making install, 2026-10-23).
   grep -q "Story 7.2" <<<"$(curl -fsS "$url/.well-known/css/styles/main.css")" && ok "main.css is ours" || bad "main.css is stock"
+  # The root's .acl is never public, so it shows the page of an address that is not.
+  grep -q 'id="openHere"' <<<"$(curl -sS -H "Accept: text/html" "$url/.acl")" && ok "the not-public page is ours" || bad "the not-public page is stock"
   # doc-view.* only if the instance serves the solid-kit document page (config.json).
   for a in .well-known/css/styles/skin.css .well-known/css/scripts/pod-ui.js .well-known/css/scripts/pod-layout.js doc-view.css doc-view.js; do
     code="$(curl -s -o /dev/null -w '%{http_code}' "$url/$a")"

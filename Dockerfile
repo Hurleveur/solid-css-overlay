@@ -94,6 +94,7 @@ COPY overlay/main.css templates/styles/main.css
 COPY overlay/pod-ui.js overlay/pod-layout.js templates/scripts/
 COPY overlay/templates/identity/ templates/identity/
 COPY overlay/templates/pod/ templates/pod/
+COPY overlay/templates/error/ templates/error/
 COPY overlay/doc-view/doc-view.js overlay/doc-view/doc-view.css templates/doc-view/
 # The welcome page replaces the stock intro page, which initialize-intro.json
 # writes into the root container on first start only; start/welcome.js puts it
